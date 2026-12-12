@@ -17,6 +17,8 @@ machine off. Not a faithful Smoothieware: just enough G-code for jogging, zeroin
     the Z1's network stalling: nothing is read or answered, then the backlog is handled as usual.
   * Lines: G0/G1 (G90/G91, F), G4, G10 L20 P0, G92, G53, $H, $X, M220 S, M3/M5 S, M6 T, M999, anything
     else just gets "ok". Replies are 0x90 "ok\\r\\n".
+  * `M9999 S<s>` (test hook): its "ok" comes s seconds late and later lines wait behind it (a slow
+    $H or M6). `M9998` (test hook): never gets an "ok".
   * Motion runs in real time at the commanded feed (G0 = axis max rate) x feed override, with a
     32-block planner queue; soft limits X -207..-1, Y -206..-1, Z -102..-1 once homed (--model air:
     the Carvera Air's X -302, Y -212, Z -121); $H ends at MPos -1 on X, Y and Z, like the real Z1.
@@ -122,6 +124,13 @@ class Machine(ProbeSim):
         t = text.strip().upper().replace(" ", "")
         if not t:
             return ["ok\r\n"]
+        if t.startswith("M9999"):
+            # test hook: this line's "ok" comes S seconds late, and later lines wait behind it (like
+            # $H or M6 on the Z1, whose "ok" comes when they finish). Statuses keep coming meanwhile.
+            time.sleep(float(re.search(r"S([\d.]+)", t).group(1)) if "S" in t else 6.0)
+            return ["ok\r\n"]
+        if t.startswith("M9998"):
+            return []                                # test hook: a line that never gets its "ok"
         with self.lock:
             if t.startswith("PLAY"):
                 return self.play(text.strip()[4:].strip())

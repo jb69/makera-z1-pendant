@@ -225,8 +225,14 @@ resyncs on bad frames. Types handled: 0x81 status, 0x82 diagnose, 0x71 firmware,
 - Window = 2 lines in flight. `expectsOk(line)` = starts with `$` or a G/M/T/F/S/axis word with a
   number. **Other lines (`config-get`, `play`, `buffer`, `resume`, `time`, `ls`) are acked the
   moment they're sent**: callers wait for the real reply on `messages`.
-- **Ack timeout 4 s counts as success** (`onAck(true, "")`), logged. A missing `ok` never jams the
-  pendant.
+- **Ack timeout 4 s frees the slot, not the line.** The line moves to `late`: out of the window (so a
+  slow `$H`, `M6`, `M491`, `G38` or `G4` never jams the pendant) but still owed an `ok`. The machine
+  answers in order, so the next `ok`/`error` goes to the oldest `late` line first, then `inFlight`,
+  and the late line's `onAck` runs when its real reply comes. `pendingLines` counts `late` too.
+  `flushLate`: once the machine is Idle, no reply has come for 3 s and the oldest late line is 8 s
+  old, the late lines are released as done (a line that never gets an `ok` can't jam or shift the
+  matching for long). Before 0.1.17 the timeout acked the line as a success, and its late `ok` was
+  then matched to the next line (a hotkey or probe step carried on before that line had run).
 
 ### Polling, stall, reconnect
 - `?` every `pollMs` (200 ms; 50 ms while jogging), re-sent if unanswered after 600 ms.
@@ -302,8 +308,10 @@ Scrolling column: `dro`, `stepSelector`, then:
   `arrangeOrder`, with a hint line.
 - Columns: 4, or 5 on wide screens.
 
-Below the scroll, the **controls drawer** (`ControlsDrawer`): closed = a 30 dp handle ("Feed N%" ·
-"Hold · Resume · Stop/Cancel"); open = `JobDetails` (full height) or `JobLine`, Feed override,
+Below the scroll, the **controls drawer** (`ControlsDrawer`): closed = a 44 dp handle ("Feed N%", tap
+or swipe to open) with compact **Hold** and **Stop/Cancel** buttons (`CompactStopButtons`), so
+stopping is one tap during plain motion, which doesn't open the drawer. They're always there and only
+change colour (lit while moving, or while a hotkey runs: `busy`), so nothing jumps; open = `JobDetails` (full height) or `JobLine`, Feed override,
 Spindle override, `AlarmStrip`, `StopButtons`. Tap or swipe the handle. It opens itself when the
 machine needs attention (`needsControls`: a job, Tool, Hold, Pause, Alarm; never plain motion) and
 closes itself again if it opened itself or a job ran. A new job (`jobStarted`) opens it straight to
@@ -352,8 +360,12 @@ Entry is always `vm.requestRun(h, test)`: `blockReason` (→ snack + thud), then
   feed, the four toggles, Run): runs inline, no ack wait, no banner, no jog lock.
 - Otherwise a coroutine: banner, jog disabled, each G-code line sent and acked (120 s; a non-ok
   aborts), `;` comments stripped anywhere, lines starting `(` dropped, `WaitIdle` = queue empty +
-  300 ms then Idle (30 min max), `RunHotkey` up to depth 6. `cancel()` sends a feed hold if a job is
-  active.
+  300 ms then Idle (30 min max), `RunHotkey` up to depth 6. The banner's Cancel is
+  `vm.cancelHotkey()`: stop sending (`runner.stopSending()`), then during a job only a feed hold (never
+  cancel the job); otherwise, if the machine may be moving because of it (lines pending, not Idle, or a
+  line sent < 1 s ago), the same halt + `$X` as Stop (`stopAndClear`). A feed hold alone (before
+  0.1.17) left the move queued, and Resume finished it. `runner.cancel()` (stop sending + `!`) is what
+  `vm.reset()` uses.
 - Toggle tile state: `toggleState()` in `MainScreen.kt` (light / vacuum / blower from `outputs`);
   the Spindle tile uses `spindleRunning()` (RPM > 0.5, or an M3 in the last 10 s) and shows its RPM.
 
@@ -414,7 +426,9 @@ Unbound gamepad buttons are swallowed on the main screen. iOS has no key wiring.
      stock): clamp, clear pending, double-knock haptic.
   6. Send `G53G1<axis><pos>F<feed>` **quiet** (one console summary per burst via `onJogDone`).
 - `cancelPending` is called by: mode switch, pad release, a hotkey starting, link not Connected,
-  `reset()`, probe and Run controllers.
+  `reset()`, probe and Run controllers, and `vm.appPaused()` (Android `onPause`/`onStop`, iOS
+  `UIApplicationWillResignActiveNotification`; also clears `holdRate`). The pad's gesture ends a hold in
+  a `finally`, so a gesture cancelled by navigation stops too.
 - Config defaults: X/Y 3000 mm/min, Z 1000, A 1800 °/min; Z1 soft box until `M211` arrives.
 
 ## 9. Zero, moves, spindle, overrides, stop, alarm, job panel, temperatures
@@ -433,7 +447,9 @@ Unbound gamepad buttons are swallowed on the main screen. iOS has no key wiring.
 - **Overrides** (`OverrideBar`): feed 10–200 % on the bar (hotkeys reach 300), 5 % steps, `M220S`,
   debounced 500 ms and held on screen until the status confirms; spindle in RPM around the target,
   50 %–200 % (max 13000 RPM), `M223 S`. Tap a non-100 value for "Back to 100%?".
-- **Stop** (`StopButtons` → `ResetDialog` → `stopAndClear`): halt (0x18), wait for Alarm (≤ 2 s)
+- **Stop** (`StopButtons`/`CompactStopButtons` → `vm.stopPressed()`): with a job open it asks first
+  (`ResetDialog`, cancelling a job can't be undone); without one it stops at once (since 0.1.17).
+  `stopAndClear`: halt (0x18), wait for Alarm (≤ 2 s)
   + 300 ms, `$X`, `M370` if a job ran; `stopping` suppresses the alarm sheet and a duplicate M370.
   `clearAlarm` = `$X`, or `stopAndClear` if a job is still open.
 - **Alarm** (`ui/AlarmUi.kt`): `haltText` maps `|H:` codes (1 by hand, 2 homing, 3 probe, 9 spindle hot,
@@ -617,7 +633,9 @@ need `--motion`), `z1upload.py` (upload / download / discover / subnet scan; tes
 
 ## 17. Tests (`android/shared/src/androidUnitTest/kotlin/com/z1pendant/`)
 
-Run `./gradlew :shared:testDebugUnitTest` from `android/` (about 200 tests). Sim-backed tests start
+Run `./gradlew :shared:testDebugUnitTest` from `android/` (about 200 tests). CI
+(`.github/workflows/tests.yml`) runs them on every push and pull request, with Python for the sim tests,
+and compiles the Android app and the iOS framework. Sim-backed tests start
 `python/z1sim.py` on their own port in `@Before` and skip (`assumeTrue`) without Python; each has its
 own private `FakePlatform`. Gradle runs test classes one after another (ports are reused).
 
