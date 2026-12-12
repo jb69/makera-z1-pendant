@@ -7,11 +7,20 @@ import androidx.compose.ui.window.ComposeUIViewController
 import com.z1pendant.platform.IosPlatform
 import com.z1pendant.ui.App
 import com.z1pendant.ui.PendantTheme
+import platform.Foundation.NSNotificationCenter
+import platform.Foundation.NSOperationQueue
 import platform.UIKit.UIApplication
+import platform.UIKit.UIApplicationWillResignActiveNotification
 import platform.UIKit.UIViewController
 
 /** One view model for the app's lifetime (the iOS app has a single window). */
-private val viewModel by lazy { AppViewModel(IosPlatform()) }
+private val viewModel by lazy {
+    AppViewModel(IosPlatform()).also { vm ->
+        // Losing the foreground (Control Centre, a call, the app switcher) stops jogging, as on Android.
+        NSNotificationCenter.defaultCenter.addObserverForName(UIApplicationWillResignActiveNotification, null,
+            NSOperationQueue.mainQueue) { _ -> vm.appPaused() }
+    }
+}
 
 /**
  * Entry point for the iOS app (Swift: `MainViewControllerKt.MainViewController()`).

@@ -315,6 +315,15 @@ class MakeraLink(
     private val selector by lazy { SelectorManager(Dispatchers.IO) }
     private val queue = ArrayDeque<Pending>()
     private val inFlight = ArrayDeque<Pending>()
+    /**
+     * Lines whose "ok" didn't come within [ackTimeoutMs]: out of the send window (so a slow command
+     * never jams the pendant), but still owed an "ok". The machine answers in order, so the next
+     * "ok" belongs to the oldest of these, not to a newer line. They're older than everything in
+     * [inFlight]. Their onAck runs when the real reply arrives (see [flushLate] for one that never does).
+     */
+    private val late = ArrayDeque<Pending>()
+    /** nowMs() of the last ok/error line. */
+    @Volatile private var lastAckAt = 0L
     @Volatile private var out: ByteWriteChannel? = null
     @Volatile private var socket: Socket? = null
     @Volatile private var target: MachineTarget? = null
@@ -331,9 +340,11 @@ class MakeraLink(
 
     private val window = 2
     private val ackTimeoutMs = 4000L
+    /** A late line is given up on (acked as before 0.1.17) after this, once the machine is Idle and quiet. */
+    private val lateGiveUpMs = 8000L
     private val stallMs = 1500L
 
-    override val pendingLines: Int get() = synchronized(lock) { queue.size + inFlight.size }
+    override val pendingLines: Int get() = synchronized(lock) { queue.size + inFlight.size + late.size }
 
     override fun setPollIntervalMs(ms: Long) { pollMs = ms.coerceIn(40, 2000) }
 
@@ -452,15 +463,17 @@ class MakeraLink(
                 if (firstQueryAt == 0L) firstQueryAt = now
                 sendRaw(MakeraFrame.rt('?'.code))
             }
+            if (!stalled) flushLate(now)
             var toSend: Pending? = null
             synchronized(lock) {
-                // Ack timeouts: release the slot so a missing "ok" never jams the pendant.
-                // Confirmed on the Z1 (fw 1.1.3.0.1.13): G-code / $ lines get "ok"; a timeout here
-                // means something is wrong, so it's logged but never changes the flow-control mode.
+                // Ack timeouts: free the slot so a slow command ($H, M6, M491, G38, G4) never jams
+                // the pendant, but keep the line owed an "ok" ([late]). Before 0.1.17 it was acked as
+                // a success here, and its real "ok" then arrived and was matched to the next line,
+                // so a hotkey or probe step could carry on before that line had even run.
                 while (!stalled && inFlight.isNotEmpty() && now - inFlight.first().sentAt > ackTimeoutMs) {
                     val p = inFlight.removeFirst()
-                    PLog.w(TAG, "no ok for '${p.line}' in $ackTimeoutMs ms")
-                    p.onAck?.invoke(true, "")
+                    PLog.w(TAG, "no ok for '${p.line}' in $ackTimeoutMs ms: still waiting, out of the window")
+                    late.addLast(p)
                 }
                 if (!stalled && queue.isNotEmpty() && inFlight.size < window) {
                     val p = queue.removeFirst()
@@ -522,7 +535,11 @@ class MakeraLink(
                     val isErr = line.startsWith("error", true)
                     if (isOk || isErr) {
                         acksSeen = true
-                        val p = synchronized(lock) { inFlight.removeFirstOrNull() }
+                        lastAckAt = now
+                        val p = synchronized(lock) {
+                            late.removeFirstOrNull()?.also { PLog.i(TAG, "late ok for '${it.line}' after ${now - it.sentAt} ms") }
+                                ?: inFlight.removeFirstOrNull()
+                        }
                         p?.onAck?.invoke(isOk, line)
                         if (isOk && p?.quiet == true) continue      // a jog move's "ok"
                     }
@@ -574,8 +591,26 @@ class MakeraLink(
         dropped.forEach { it.onAck?.invoke(false, why) }
     }
 
+    /**
+     * A late line whose "ok" never comes would shift every later match by one. Once the machine is
+     * Idle, no reply has come for 3 s and the oldest late line is [lateGiveUpMs] old, everything it
+     * was doing is over: release the late lines as done (the pre-0.1.17 behaviour, just later).
+     */
+    private fun flushLate(now: Long) {
+        val released = synchronized(lock) {
+            val head = late.firstOrNull()
+            val idle = status.value?.isIdle == true
+            if (head == null || !idle || now - lastAckAt < 3000 || now - head.sentAt < lateGiveUpMs) null
+            else late.toList().also { late.clear() }
+        } ?: return
+        released.forEach {
+            PLog.w(TAG, "no ok for '${it.line}' at all: released")
+            it.onAck?.invoke(true, "")
+        }
+    }
+
     private fun failAll(why: String) {
-        val dropped = synchronized(lock) { (inFlight + queue).also { inFlight.clear(); queue.clear() } }
+        val dropped = synchronized(lock) { (late + inFlight + queue).also { late.clear(); inFlight.clear(); queue.clear() } }
         dropped.forEach { it.onAck?.invoke(false, why) }
     }
 

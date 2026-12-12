@@ -202,4 +202,46 @@ class MakeraLinkSimTest {
         assertEquals(link.status.value!!.raw, "Idle", link.status.value!!.state)
         link.disconnect()
     }
+
+    /**
+     * A line whose "ok" takes longer than the 4 s ack timeout (\$H or M6 on the Z1; `M9999 S6` in
+     * the sim) frees its slot but is still owed that "ok": the late "ok" completes that line, and
+     * the next line is only acked by its own "ok". Before 0.1.17 the slow line was acked as done at
+     * 4 s and its late "ok" was handed to the next line, before that line had run.
+     */
+    @Test fun lateOkGoesToItsOwnLine() = runBlocking {
+        val link = MakeraLink()
+        link.connect(MachineTarget("sim", "127.0.0.1", port))
+        withTimeout(5000) { while (link.conn.value != ConnState.Connected) delay(20) }
+        val t0 = System.nanoTime() / 1_000_000
+        fun now() = System.nanoTime() / 1_000_000 - t0
+        val slow = CompletableDeferred<Long>()
+        val next = CompletableDeferred<Long>()
+        link.sendLine("M9999 S6") { ok, _ -> if (ok) slow.complete(now()) }
+        delay(4500)                                   // past the ack timeout: the slot is free again
+        assertEquals("the slow line is still owed its ok", false, slow.isCompleted)
+        link.sendLine("G90") { ok, _ -> if (ok) next.complete(now()) }
+        val slowAt = withTimeout(5000) { slow.await() }
+        val nextAt = withTimeout(5000) { next.await() }
+        assertTrue("slow line acked by its real ok, not at the 4 s timeout ($slowAt ms)", slowAt >= 5500)
+        assertTrue("the next line acked after it ($nextAt ms vs $slowAt ms)", nextAt >= slowAt)
+        assertEquals("connection kept", ConnState.Connected, link.conn.value)
+        withTimeout(2000) { while (link.pendingLines > 0) delay(20) }
+        link.disconnect()
+    }
+
+    /** A line that never gets an "ok" doesn't jam the pendant: once Idle and quiet, it's released. */
+    @Test fun lineWithoutOkIsReleased() = runBlocking {
+        val link = MakeraLink()
+        link.connect(MachineTarget("sim", "127.0.0.1", port))
+        withTimeout(5000) { while (link.conn.value != ConnState.Connected) delay(20) }
+        val acked = CompletableDeferred<Boolean>()
+        link.sendLine("M9998") { ok, _ -> acked.complete(ok) }
+        assertTrue("released as done", withTimeout(16_000) { acked.await() })
+        withTimeout(2000) { while (link.pendingLines > 0) delay(20) }
+        val ack = CompletableDeferred<Boolean>()
+        link.sendLine("G90") { ok, _ -> ack.complete(ok) }
+        assertTrue("later lines work again", withTimeout(3000) { ack.await() })
+        link.disconnect()
+    }
 }

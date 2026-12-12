@@ -113,11 +113,14 @@ private fun PadButton(vm: AppViewModel, axis: Char, dir: Int, size: Dp, enabled:
                             delay(maxOf(0L, next - nowMs()))
                         }
                     }
-                    val up = waitForUpOrCancellation()
-                    repeat.cancel()
-                    pressed = false
-                    if (repeated) vm.padReleased()          // stop now: drop clicks not yet sent
-                    else if (up != null) vm.padJog(axis, dir)   // a tap: one step, on release
+                    // finally: the gesture can also end by being cancelled (the page closes, the app
+                    // goes to the background); a hold must stop then too, not keep its rate set.
+                    val up = try { waitForUpOrCancellation() } finally {
+                        repeat.cancel()
+                        pressed = false
+                        if (repeated) vm.padReleased()      // stop now: drop clicks not yet sent
+                    }
+                    if (!repeated && up != null) vm.padJog(axis, dir)   // a tap: one step, on release
                 }
             },
         contentAlignment = Alignment.Center,

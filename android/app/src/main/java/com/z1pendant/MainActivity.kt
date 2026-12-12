@@ -87,7 +87,9 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onResume() { super.onResume(); wifiLock.acquire() }
-    override fun onPause() { wifiLock.release(); super.onPause() }
+    // Losing the foreground (a call, the notification shade, split screen) stops jogging: onStop
+    // alone came too late for those, and a held pad button could keep repeating behind them.
+    override fun onPause() { vm.appPaused(); wifiLock.release(); super.onPause() }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (vm.onKey(event.toKeyInput())) return true
@@ -96,7 +98,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
-        vm.jog.cancelPending()
+        vm.appPaused()
     }
 }
 

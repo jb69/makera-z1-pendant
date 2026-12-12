@@ -812,6 +812,46 @@ class AppViewModel(private val platform: Platform) : ViewModel() {
     val resetAsk = MutableStateFlow(false)
     fun confirmReset() { resetAsk.value = false; stopAndClear() }
 
+    /**
+     * The red Stop button (drawer, handle, landscape panel). With a job open it asks first
+     * ([ResetDialog]: cancelling a job can't be undone). Without one it stops at once: a halt
+     * during plain motion loses nothing, and a dialog in the way costs time when it matters.
+     */
+    fun stopPressed() {
+        if (link.status.value?.job != null) resetAsk.value = true
+        else { log("▶ Stop"); stopAndClear() }
+    }
+
+    /**
+     * The running-hotkey banner's Cancel. A feed hold alone left the hotkey's move queued in the
+     * machine, so Resume finished the move you meant to cancel. Now: stop sending, then, if the
+     * machine may be moving because of it, halt and clear (Stop) so nothing is left queued.
+     * During a job it only holds: a hotkey's Cancel must never cancel the job.
+     */
+    fun cancelHotkey() {
+        if (runner.running.value == null) return
+        haptics.press()
+        val st = link.status.value
+        val moving = link.pendingLines > 0 || st?.isIdle != true || nowMs() - runner.lastSendAt < 1_000
+        runner.stopSending()
+        jog.cancelPending()
+        when {
+            st?.job != null -> { log("▶ hotkey cancelled: feed hold (a job is running)"); link.feedHold() }
+            moving -> { log("▶ hotkey cancelled: Stop (halt, then unlock)"); stopAndClear() }
+            else -> log("▶ hotkey cancelled")
+        }
+    }
+
+    /**
+     * The app lost the foreground (Android onPause, iOS resign active: a call, the notification
+     * shade, the app switcher). Drop jog clicks not sent yet and end a pad hold, so nothing keeps
+     * jogging while the pendant isn't in front of you.
+     */
+    fun appPaused() {
+        jog.holdRate = null
+        jog.cancelPending()
+    }
+
     /** The Z1's last "ALARM: …" line (kept until it leaves Alarm). */
     val lastAlarm = MutableStateFlow<String?>(null)
     /** The alarm sheet is up (tap the Alarm status, or an alarm on the main screen). */

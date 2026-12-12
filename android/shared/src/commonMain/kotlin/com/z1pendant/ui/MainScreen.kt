@@ -154,7 +154,7 @@ fun MainScreen(vm: AppViewModel, onSettings: () -> Unit, onConsole: () -> Unit, 
                     Text("Running: ${r.label}", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
                     Text(r.stepText, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                TextButton(onClick = { vm.runner.cancel() }) { Text("Cancel") }
+                TextButton(onClick = { vm.cancelHotkey() }) { Text("Cancel") }
             }
         }
 
@@ -284,7 +284,7 @@ fun MainScreen(vm: AppViewModel, onSettings: () -> Unit, onConsole: () -> Unit, 
                         FeedOverride(st?.feedOverride, connected) { vm.setFeedOverride(it) }
                         SpindleOverride(vm.spindleSlide(st), onSetPct = vm::setSpindlePercent, onReset = vm::resetSpindleOverride)
                         if (connected && st?.isAlarm == true) AlarmStrip(vm, st)
-                        StopButtons(st?.state, connected, onHold = vm::hold, onResume = vm::resume, onReset = { vm.resetAsk.value = true }, height = 56.dp,
+                        StopButtons(st?.state, connected, onHold = vm::hold, onResume = vm::resume, onReset = vm::stopPressed, height = 56.dp,
                             jobActive = job != null)
                     }
                 }
@@ -379,7 +379,7 @@ fun MainScreen(vm: AppViewModel, onSettings: () -> Unit, onConsole: () -> Unit, 
         }
         ControlsDrawer(open, feed = st?.feedOverride, connected = connected,
             onOpen = { o -> if (o != open) { vm.controlsOpen.value = o; autoOpened = false; vm.haptics.press() } },
-            onFeed = { vm.setFeedOverride(it) }, onHold = vm::hold, onResume = vm::resume, onReset = { vm.resetAsk.value = true }, state = st?.state,
+            onFeed = { vm.setFeedOverride(it) }, onHold = vm::hold, onResume = vm::resume, onReset = vm::stopPressed, state = st?.state, busy = running != null,
             spindle = { SpindleOverride(vm.spindleSlide(st), onSetPct = vm::setSpindlePercent, onReset = vm::resetSpindleOverride) },
             jobActive = job != null, details = jobDetails,
             onDetails = { d -> if (d != jobDetails) { jobDetails = d; if (d) vm.controlsOpen.value = true; vm.haptics.press() } },
@@ -397,6 +397,8 @@ private fun ControlsDrawer(
     open: Boolean, feed: Double?, connected: Boolean, onOpen: (Boolean) -> Unit,
     onFeed: (Int) -> Unit, onHold: () -> Unit, onResume: () -> Unit, onReset: () -> Unit,
     state: String? = null,
+    /** The pendant is running a hotkey: lights the handle's Hold and Stop before the status shows motion. */
+    busy: Boolean = false,
     spindle: @Composable () -> Unit = {},
     jobActive: Boolean = false, details: Boolean = false, onDetails: (Boolean) -> Unit = {},
     jobLine: @Composable () -> Unit = {}, jobPanel: @Composable () -> Unit = {},
@@ -425,15 +427,23 @@ private fun ControlsDrawer(
             .background(if (open) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent)
             .then(swipe),
     ) {
-        // Handle: grab bar, and the current feed so you can see it without opening.
-        Box(Modifier.fillMaxWidth().height(30.dp).clickable { if (details) onDetails(false) else onOpen(!open) }, contentAlignment = Alignment.Center) {
-            Box(Modifier.width(40.dp).height(4.dp).clip(RoundedCornerShape(2.dp))
-                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)))
-            if (!open) {
-                Text("Feed ${feed?.toInt() ?: 100}%", fontSize = 12.sp, fontFamily = FontFamily.Monospace,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterStart).padding(start = 4.dp))
-                Text(if (jobActive) "Hold · Resume · Cancel" else "Hold · Resume · Stop", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.align(Alignment.CenterEnd).padding(end = 4.dp))
+        // Handle: grab bar and the current feed. Closed, it also carries Hold and Stop, so stopping
+        // is one tap even though plain motion (hotkeys, typed or map moves, jogs) doesn't open the
+        // drawer. The buttons are always there, only their colour changes, so nothing jumps.
+        if (open) {
+            Box(Modifier.fillMaxWidth().height(30.dp).clickable { if (details) onDetails(false) else onOpen(false) }, contentAlignment = Alignment.Center) {
+                Box(Modifier.width(40.dp).height(4.dp).clip(RoundedCornerShape(2.dp))
+                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)))
+            }
+        } else {
+            Row(Modifier.fillMaxWidth().height(44.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f).fillMaxHeight().clickable { onOpen(true) }, contentAlignment = Alignment.Center) {
+                    Box(Modifier.width(40.dp).height(4.dp).clip(RoundedCornerShape(2.dp))
+                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)))
+                    Text("Feed ${feed?.toInt() ?: 100}%", fontSize = 12.sp, fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterStart).padding(start = 4.dp))
+                }
+                CompactStopButtons(state, connected, busy, onHold, onReset, jobActive = jobActive, modifier = Modifier.padding(end = 4.dp))
             }
         }
         androidx.compose.animation.AnimatedVisibility(open,

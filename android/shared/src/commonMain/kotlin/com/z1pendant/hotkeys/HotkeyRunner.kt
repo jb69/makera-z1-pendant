@@ -9,6 +9,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
+import kotlin.concurrent.Volatile
 
 /** What the runner needs from the rest of the app for built-in steps. */
 interface BuiltinHost {
@@ -66,10 +67,19 @@ class HotkeyRunner(
         }
     }
 
+    /** Clock time of the last line this runner sent (0 = none): a move may still be starting. */
+    @Volatile var lastSendAt = 0L; private set
+
     /** Stop sending the rest of the sequence and pause motion (feed hold). */
     fun cancel() {
         if (job?.isActive == true) { job?.cancel(); link.feedHold() }
     }
+
+    /**
+     * Stop sending the rest of the sequence, and nothing else: what already reached the machine
+     * keeps going. The caller decides how to stop that (see `AppViewModel.cancelHotkey`).
+     */
+    fun stopSending() { job?.cancel() }
 
     private suspend fun runSteps(hk: Hotkey, depth: Int) {
         if (depth > 6) error("sequence nests too deep")
@@ -92,6 +102,7 @@ class HotkeyRunner(
     private suspend fun sendAll(lines: List<String>) {
         for (l in lines) {
             val done = CompletableDeferred<Pair<Boolean, String>>()
+            lastSendAt = com.z1pendant.platform.nowMs()
             link.sendLine(l, onAck = { ok, reply -> done.complete(ok to reply) })
             val (ok, reply) = withTimeout(120_000) { done.await() }
             if (!ok) error("“$l” → ${reply.ifEmpty { "failed" }}")
