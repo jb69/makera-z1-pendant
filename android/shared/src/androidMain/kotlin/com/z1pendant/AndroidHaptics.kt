@@ -62,6 +62,18 @@ class AndroidHaptics(ctx: Context) : Haptics {
     override fun tick() = prim(Composition.PRIMITIVE_TICK, hasTick, 0.8f, 12, VibrationEffect.EFFECT_TICK)
     /** Every 10th detent. */
     override fun majorTick() = prim(Composition.PRIMITIVE_CLICK, hasClick, 0.9f, 20, VibrationEffect.EFFECT_CLICK)
+    /**
+     * Tick = the original tick / major tick; Tap = click primitive (major: at 1.4× the scale);
+     * Knock = click primitive at 2× Tap's scale, capped at full (a heavy click on phones without
+     * primitives), every detent alike.
+     */
+    override fun detent(feel: WheelFeel, major: Boolean) = when (feel) {
+        WheelFeel.OFF -> {}
+        WheelFeel.TICK -> if (major) majorTick() else tick()
+        WheelFeel.TAP -> prim(Composition.PRIMITIVE_CLICK, hasClick, if (major) 1f else 0.7f, if (major) 25 else 18,
+            if (major) VibrationEffect.EFFECT_HEAVY_CLICK else VibrationEffect.EFFECT_CLICK)
+        WheelFeel.KNOCK -> prim(Composition.PRIMITIVE_CLICK, hasClick, 1.4f, 30, VibrationEffect.EFFECT_HEAVY_CLICK)
+    }
     /** Clicks dropped because the machine can't keep up, or blocked (alarm, disconnected). */
     override fun thud() = prim(if (hasThud) Composition.PRIMITIVE_THUD else Composition.PRIMITIVE_CLICK,
         hasThud || hasClick, 1f, 40, VibrationEffect.EFFECT_HEAVY_CLICK)

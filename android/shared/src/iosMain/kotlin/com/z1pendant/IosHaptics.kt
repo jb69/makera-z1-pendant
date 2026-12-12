@@ -14,7 +14,8 @@ import kotlin.concurrent.Volatile
 /**
  * iPhone version of the detent feel (Taptic Engine). Mapping of the Android primitives:
  * tick = light impact, major tick (every 10th) = medium, thud (dropped / blocked) = heavy,
- * soft limit = two rigid knocks 60 ms apart, button press = selection click. Intensity follows
+ * soft limit = two rigid knocks 60 ms apart, button press = selection click. The wheel's
+ * Tap / Knock feels ([detent]) use rigid / heavy impacts. Intensity follows
  * the strength slider (the selection click has no intensity: it's just on or off).
  */
 class IosHaptics : Haptics {
@@ -33,10 +34,25 @@ class IosHaptics : Haptics {
         if (NSThread.isMainThread) block() else dispatch_async(dispatch_get_main_queue()) { block() }
     }
 
+    /**
+     * Fires [g] at [scale] × strength, then prepares it again: a prepared Taptic Engine answers
+     * the next detent at once instead of after its wake-up delay (and missing fast spins).
+     */
     private fun impact(g: () -> UIImpactFeedbackGenerator, scale: Float) {
         if (strength <= 0f) return
         val s = (scale * strength).coerceIn(0.05f, 1f)
-        onMain { g().impactOccurredWithIntensity(s.toDouble()) }
+        onMain { g().let { it.impactOccurredWithIntensity(s.toDouble()); it.prepare() } }
+    }
+
+    /**
+     * Tick = the original light / medium impacts; Tap = rigid impact (a short, sharp tap; major:
+     * heavy); Knock = heavy impact at 2× Tap's scale, capped at full, every detent alike.
+     */
+    override fun detent(feel: WheelFeel, major: Boolean) = when (feel) {
+        WheelFeel.OFF -> {}
+        WheelFeel.TICK -> if (major) majorTick() else tick()
+        WheelFeel.TAP -> if (major) impact({ heavy }, 1f) else impact({ rigid }, 0.7f)
+        WheelFeel.KNOCK -> impact({ heavy }, 1.4f)
     }
 
     override fun tick() = impact({ light }, 0.8f)
