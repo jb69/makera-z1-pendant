@@ -306,7 +306,7 @@ the source code and installs it itself. The `.ipa` is only for installing withou
 You need **Xcode** (free, Mac App Store) and **Java 21** (e.g. [Temurin](https://adoptium.net)),
 and a USB cable for the first install.
 
-1. Get the source: `git clone https://github.com/jimmyvegas29/makera-z1-pendant`
+1. Get the source: `git clone https://github.com/jb69/makera-z1-pendant`
 2. In Xcode: **Settings → Accounts → +** → sign in with your Apple ID. A free one works.
 3. Plug in the iPhone, tap **Trust**, and turn on **Settings → Privacy & Security → Developer Mode**
    (the phone restarts).

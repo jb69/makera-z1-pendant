@@ -386,7 +386,7 @@ can't use them to move the machine.
 `update/UpdateController.kt`, with the phone's side in `Updater` (`AndroidUpdater`, `IosUpdater`).
 - **Check:** at start (Settings › App can turn it off), at most every 6 h; between checks the last reply
   (kept in the prefs) is reused, so a found update is still offered. `GET
-  https://api.github.com/repos/jimmyvegas29/makera-z1-pendant/releases/latest`, no token (GitHub allows 60
+  https://api.github.com/repos/jb69/makera-z1-pendant/releases/latest`, no token (GitHub allows 60
   an hour per IP), `User-Agent: Z1-Pendant/<version>`; nothing else is sent. A failed check is quiet (no
   internet at the machine is normal); Settings says why. `releases/latest` never returns drafts or
   pre-releases.

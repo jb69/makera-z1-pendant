@@ -24,16 +24,16 @@ import org.junit.Test
 class UpdateTest {
     /** The shape of GitHub's `releases/latest` (v0.1.11, trimmed). */
     private fun releaseJson(tag: String = "v0.1.12", draft: Boolean = false, digest: Boolean = true) = """
-        {"url":"https://api.github.com/repos/jimmyvegas29/makera-z1-pendant/releases/1","tag_name":"$tag",
+        {"url":"https://api.github.com/repos/jb69/makera-z1-pendant/releases/1","tag_name":"$tag",
          "name":"${tag.drop(1)}: soft limits from the machine (Carvera Air)","draft":$draft,"prerelease":false,
-         "html_url":"https://github.com/jimmyvegas29/makera-z1-pendant/releases/tag/$tag",
+         "html_url":"https://github.com/jb69/makera-z1-pendant/releases/tag/$tag",
          "body":"**Soft limits from the machine.** The app asks with `M211`.\r\n\r\n- one\r\n- [two](https://x.y)\r\n\r\n\r\n\r\nend",
          "assets":[
           {"name":"z1-pendant-${tag.drop(1)}.apk","size":3662719,"content_type":"application/vnd.android.package-archive",
            ${if (digest) "\"digest\":\"sha256:D4E93D9E578AD3F1A662CF4E59AEA2020A915131897C6E7DFEC974040DF3B0FF\"," else ""}
-           "browser_download_url":"https://github.com/jimmyvegas29/makera-z1-pendant/releases/download/$tag/z1-pendant-${tag.drop(1)}.apk"},
+           "browser_download_url":"https://github.com/jb69/makera-z1-pendant/releases/download/$tag/z1-pendant-${tag.drop(1)}.apk"},
           {"name":"z1-pendant-${tag.drop(1)}.ipa","size":14538332,"digest":null,
-           "browser_download_url":"https://github.com/jimmyvegas29/makera-z1-pendant/releases/download/$tag/z1-pendant-${tag.drop(1)}.ipa"}
+           "browser_download_url":"https://github.com/jb69/makera-z1-pendant/releases/download/$tag/z1-pendant-${tag.drop(1)}.ipa"}
          ]}
     """.trimIndent()
 
@@ -41,7 +41,7 @@ class UpdateTest {
         val r = Release.parse(releaseJson())!!
         assertEquals("v0.1.12", r.tag)
         assertEquals("0.1.12", r.version)
-        assertEquals("https://github.com/jimmyvegas29/makera-z1-pendant/releases/tag/v0.1.12", r.page)
+        assertEquals("https://github.com/jb69/makera-z1-pendant/releases/tag/v0.1.12", r.page)
         assertEquals("z1-pendant-0.1.12.apk", r.apk!!.name)
         assertEquals(3662719L, r.apk!!.size)
         assertEquals("d4e93d9e578ad3f1a662cf4e59aea2020a915131897c6e7dfec974040df3b0ff", r.apk!!.sha256)
@@ -207,7 +207,7 @@ class UpdateTest {
         val c = controller(up)
         c.startupCheck(1_000_000); advanceUntilIdle()
         c.install(); advanceUntilIdle()
-        assertEquals(listOf("https://github.com/jimmyvegas29/makera-z1-pendant/releases/tag/v0.1.12"), up.opened)
+        assertEquals(listOf("https://github.com/jb69/makera-z1-pendant/releases/tag/v0.1.12"), up.opened)
         assertTrue(up.installed.isEmpty())
         assertNull(c.prompt.value)
     }

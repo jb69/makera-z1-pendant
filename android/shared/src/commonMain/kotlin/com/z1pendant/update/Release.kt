@@ -26,7 +26,7 @@ data class Release(
 ) {
     companion object {
         /** Public API, no sign-in: 60 requests an hour per IP, and the app asks at most every few hours. */
-        const val LATEST_URL = "https://api.github.com/repos/jimmyvegas29/makera-z1-pendant/releases/latest"
+        const val LATEST_URL = "https://api.github.com/repos/jb69/makera-z1-pendant/releases/latest"
 
         private val json = Json { ignoreUnknownKeys = true }
 
@@ -49,7 +49,7 @@ data class Release(
                 version = tag.removePrefix("v").removePrefix("V"),
                 title = o.str("name")?.takeIf { it.isNotBlank() } ?: tag,
                 notes = o.str("body").orEmpty(),
-                page = o.str("html_url") ?: "https://github.com/jimmyvegas29/makera-z1-pendant/releases/latest",
+                page = o.str("html_url") ?: "https://github.com/jb69/makera-z1-pendant/releases/latest",
                 apk = assets.firstOrNull { it.name.endsWith(".apk", ignoreCase = true) },
                 ipa = assets.firstOrNull { it.name.endsWith(".ipa", ignoreCase = true) },
             )
