@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.z1pendant.AppViewModel
 import com.z1pendant.link.ConnState
+import com.z1pendant.WheelFeel
 import com.z1pendant.link.MachineTarget
 import com.z1pendant.platform.PlatformBackHandler
 import com.z1pendant.platform.rememberHotkeyFileActions
@@ -39,6 +40,7 @@ fun SettingsScreen(vm: AppViewModel, onAnchors: () -> Unit = {}, onClose: () -> 
     val scanning by vm.scanning.collectAsState()
     val fw by vm.link.firmware.collectAsState()
     val haptic by vm.hapticStrength.collectAsState()
+    val wheelFeel by vm.wheelFeel.collectAsState()
     val volumeJog by vm.volumeJog.collectAsState()
     val keepOn by vm.keepScreenOn.collectAsState()
     val tick by vm.tickMs.collectAsState()
@@ -111,21 +113,32 @@ fun SettingsScreen(vm: AppViewModel, onAnchors: () -> Unit = {}, onClose: () -> 
                 // Feel it while you slide: one dial click at the new strength on every 5 % step (no
                 // closer than 40 ms apart), and one more at the value you let go on. A phone with one
                 // strength only buzzes when the slider turns vibration on.
+                // The preview is one click in the chosen wheel feel (a plain tick while that is Off).
+                val preview = { vm.haptics.detent(if (wheelFeel == WheelFeel.OFF) WheelFeel.TICK else wheelFeel, false) }
                 var lastStep by remember { mutableStateOf(-1) }
                 var lastBuzz by remember { mutableStateOf(0L) }
                 LabeledSlider("Vibration strength", haptic, 0f..1f, "${(haptic * 100).toInt()}%",
-                    onChangeFinished = { if (vm.haptics.strengthAdjustable) vm.haptics.tick(); lastStep = -1 }) { v ->
+                    onChangeFinished = { if (vm.haptics.strengthAdjustable) preview(); lastStep = -1 }) { v ->
                     val wasOn = vm.hapticStrength.value > 0f
                     vm.setHaptic(v)
                     val step = kotlin.math.round(v * 20).toInt()
                     if (lastStep == -1) lastStep = step
                     val now = com.z1pendant.platform.nowMs()
                     val buzz = if (vm.haptics.strengthAdjustable) step != lastStep && now - lastBuzz >= 40 else !wasOn && v > 0f
-                    if (buzz) { vm.haptics.tick(); lastStep = step; lastBuzz = now }
+                    if (buzz) { preview(); lastStep = step; lastBuzz = now }
                 }
                 if (!vm.haptics.strengthAdjustable)
                     Text("This phone vibrates at one strength only: the slider switches vibration on or off.",
                         fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                // What each dial click feels like; picking one plays it.
+                Text("Wheel click", fontSize = 14.sp)
+                Segmented(WheelFeel.entries.map { it.label }, wheelFeel.ordinal) { vm.setWheelFeel(WheelFeel.entries[it]) }
+                Text(when (wheelFeel) {
+                    WheelFeel.OFF -> "No vibration per click (buttons, dropped clicks and limits still vibrate)."
+                    WheelFeel.TICK -> "A faint tick per click, firmer every 10th."
+                    WheelFeel.TAP -> "A crisp tap per click, a heavier one every 10th."
+                    WheelFeel.KNOCK -> "A heavy knock on every click."
+                }, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 LabeledSlider("Degrees per click", deg, 6f..30f, "${deg.toInt()}°", steps = 23) { vm.setDegPerClick(it.toInt().toFloat()) }
                 LabeledSlider("Jog batch interval", tick.toFloat(), 20f..120f, "$tick ms", steps = 9) { vm.setTickMs(it.toLong()) }
                 SwitchRow("Volume keys jog ±1 click", volumeJog) { vm.setVolumeJog(it) }

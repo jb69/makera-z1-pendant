@@ -64,4 +64,34 @@ class AndroidHapticsTest {
         h.tick()
         verify(exactly = 1) { vib.vibrate(any<VibrationEffect>()) }   // 0 % = off
     }
+
+    @Test fun wheelFeel_tapAndKnockPulseHarderThanTheTick() {
+        val h = haptics(primitives = false, amplitude = true)
+        h.strength = 0.5f
+        h.detent(WheelFeel.TAP, major = false)             // tap = 0.7 × strength, 18 ms
+        verify { VibrationEffect.createOneShot(18, HapticPulse.amplitude(0.35f)) }
+        h.detent(WheelFeel.TAP, major = true)              // every 10th: full scale, 25 ms
+        verify { VibrationEffect.createOneShot(25, HapticPulse.amplitude(0.5f)) }
+        h.detent(WheelFeel.KNOCK, major = false)           // knock = 1.4 × strength, 30 ms
+        verify { VibrationEffect.createOneShot(30, HapticPulse.amplitude(0.7f)) }
+        h.detent(WheelFeel.TICK, major = false)            // tick: the original 12 ms pulse
+        verify { VibrationEffect.createOneShot(12, HapticPulse.amplitude(0.4f)) }
+    }
+
+    @Test fun wheelFeel_offIsSilentAndOneStrengthPhonesGetPredefinedClicks() {
+        val h = haptics(primitives = false, amplitude = false)
+        h.detent(WheelFeel.OFF, major = false)
+        h.detent(WheelFeel.OFF, major = true)
+        verify(exactly = 0) { vib.vibrate(any<VibrationEffect>()) }
+        h.detent(WheelFeel.TAP, major = false)
+        verify { VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK) }
+        h.detent(WheelFeel.KNOCK, major = false)
+        verify { VibrationEffect.createPredefined(VibrationEffect.EFFECT_HEAVY_CLICK) }
+    }
+
+    @Test fun wheelFeel_parseFallsBackToTick() {
+        assertEquals(WheelFeel.TAP, WheelFeel.parse("TAP"))
+        assertEquals(WheelFeel.TICK, WheelFeel.parse(null))
+        assertEquals(WheelFeel.TICK, WheelFeel.parse("bogus"))
+    }
 }

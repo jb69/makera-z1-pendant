@@ -367,6 +367,8 @@ class AppViewModel(private val platform: Platform) : ViewModel() {
 
     // settings
     val hapticStrength = MutableStateFlow(prefs.getFloat("haptic", 0.7f))
+    /** What one handwheel detent feels like (Off / Tick / Tap / Knock). */
+    val wheelFeel = MutableStateFlow(WheelFeel.parse(prefs.getString("wheelFeel", WheelFeel.TICK.name)))
     val volumeJog = MutableStateFlow(prefs.getBoolean("volumeJog", true))
     val keepScreenOn = MutableStateFlow(prefs.getBoolean("keepScreenOn", true))
     val tickMs = MutableStateFlow(prefs.getLong("tickMs", 40))
@@ -616,11 +618,11 @@ class AppViewModel(private val platform: Platform) : ViewModel() {
     /** Button let go after it had started repeating: drop clicks not yet sent, so it stops. */
     fun padReleased() { jog.holdRate = null; jog.cancelPending() }
     private var detents = 0
-    /** One handwheel detent: tick, with a firmer click every 10th. */
+    /** One handwheel detent: the chosen [wheelFeel], one step firmer every 10th. */
     fun wheelClicks(n: Int) {
         jog.click(n)
         detents += 1
-        if (detents % 10 == 0) haptics.majorTick() else haptics.tick()
+        haptics.detent(wheelFeel.value, major = detents % 10 == 0)
     }
 
     /** Test hook: [count] jog-pad taps on [a] in direction [dir], [gapMs] apart, at pad step [stepIdx]. */
@@ -1060,6 +1062,8 @@ class AppViewModel(private val platform: Platform) : ViewModel() {
 
     // ---- settings -----------------------------------------------------------------------------
     fun setHaptic(v: Float) { hapticStrength.value = v; haptics.strength = v; prefs.edit { putFloat("haptic", v) } }
+    /** Sets the wheel click feel and plays one detent of it. */
+    fun setWheelFeel(f: WheelFeel) { wheelFeel.value = f; prefs.edit { putString("wheelFeel", f.name) }; haptics.detent(f, false) }
     fun setVolumeJog(v: Boolean) { volumeJog.value = v; prefs.edit { putBoolean("volumeJog", v) } }
     fun setKeepScreenOn(v: Boolean) { keepScreenOn.value = v; prefs.edit { putBoolean("keepScreenOn", v) } }
     fun setTickMs(v: Long) { tickMs.value = v; prefs.edit { putLong("tickMs", v) }; applyJogConfig() }
@@ -1117,7 +1121,7 @@ class AppViewModel(private val platform: Platform) : ViewModel() {
 
         fun fireShort() {
             if (shorts.isNotEmpty()) shorts.forEach { requestRun(it) }
-            else if (volumeDefault) { jog.click(if (code == KeyCodes.VOLUME_UP) 1 else -1); haptics.tick() }
+            else if (volumeDefault) { jog.click(if (code == KeyCodes.VOLUME_UP) 1 else -1); haptics.detent(wheelFeel.value, false) }
         }
 
         when (e.action) {

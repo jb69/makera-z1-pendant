@@ -86,7 +86,7 @@ Paths are relative to `android/shared/src/commonMain/kotlin/com/z1pendant/` unle
 | Limits | `softLimits` (default `SoftLimits.Z1`, replaced from `M211` on connect) |
 | Main screen | `onMainScreen` (**plain var, not a flow**), `editMode`, `arrangeOrder`, `hotkeysExpanded`, `controlsOpen`, `zeroUndo` |
 | Bed map | `mapGrid`, `mapMove` |
-| Settings | `hapticStrength`, `volumeJog`, `keepScreenOn`, `tickMs`, `degPerClick`, `softClamp`, `zeroHold`, `hideSerial` |
+| Settings | `hapticStrength`, `wheelFeel`, `volumeJog`, `keepScreenOn`, `tickMs`, `degPerClick`, `softClamp`, `zeroHold`, `hideSerial` |
 | Hotkeys | `hotkeys`, `capture` (non-null while the editor waits for "press a button") |
 
 ### Start-up order
@@ -136,7 +136,7 @@ Prefs: SharedPreferences `"z1pendant"` (Android) / `NSUserDefaults.standard` (iO
 | `autoConnect` | true | connect at start |
 | `jogPad`, `axis`, `stepIndex`, `padStepIndex` | false, X, 2, 2 | jog mode, axis, step per mode |
 | `spindleRpm`, `lastSetTool` | 10000, 1 | spindle start box |
-| `haptic`, `volumeJog`, `keepScreenOn`, `tickMs`, `degPerClick`, `softClamp`, `zeroHold`, `hideSerial` | 0.7, true, true, 40, 12, true, false, false | Settings |
+| `haptic`, `wheelFeel`, `volumeJog`, `keepScreenOn`, `tickMs`, `degPerClick`, `softClamp`, `zeroHold`, `hideSerial` | 0.7, TICK, true, true, 40, 12, true, false, false | Settings |
 | `map.grid` | G9 | bed map grid |
 | `runTileAdded` | false | one-shot migration flag |
 | `updateCheck`, `updateLastCheck`, `updateLatestJson`, `updateSkipTag` | true, 0, –, – | update checks (6 h throttle) |
@@ -402,7 +402,7 @@ Unbound gamepad buttons are swallowed on the main screen. iOS has no key wiring.
 
 ## 8. Jogging (`jog/JogEngine.kt`, `ui/Handwheel.kt`, `ui/JogPad.kt`)
 
-- **Inputs:** dial detents (`vm.wheelClicks`: tick, every 10th a major tick), pad presses
+- **Inputs:** dial detents (`vm.wheelClicks`: `haptics.detent` in the chosen `WheelFeel` Off / Tick / Tap / Knock, every 10th one step firmer), pad presses
   (`padJog`: selects that axis, sets the step), volume keys and Jog± hotkeys (`jog.click` directly).
   Each mode keeps its own step index. A uses the same numbers as degrees.
 - **Dial:** detent every `degPerClick` degrees of finger rotation (a dial-geometry setting, not an
@@ -597,7 +597,7 @@ while a job runs or the machine isn't Idle/Alarm.
 | Clock | `elapsedRealtime` | `systemUptime` |
 | Hardware keys, volume jog | yes | not wired |
 | Discovery | multicast lock | Local Network permission |
-| Haptics | Vibrator primitives → amplitude → predefined | Taptic impacts |
+| Haptics | Vibrator primitives → amplitude → predefined (wheel Tap/Knock = click primitive) | Taptic impacts (wheel Tap = rigid, Knock = heavy; re-prepared after each) |
 | File picker | `OpenDocument` (no Cancel button) | document picker (copy) |
 | Hotkey export/import | system pickers | stub ("not available yet") |
 | Updates | download + install | open the release page |
